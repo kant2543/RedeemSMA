@@ -1487,7 +1487,7 @@
 				const d = await rpc('event_export', { p_event_id: eventId });
 				const head = ['timestamp', 'member_id', 'bill_no', 'bill_total', 'bill_count', 'bills_detail', 'gift', 'qty', 'cat_amount', 'bonus_gift', 'bonus_qty', 'staff', 'status', 'matched_by', 'matched_key', 'note', 'photo_count', 'voided_at', 'voided_by', 'id', 'topup_of'];
 				const q = function (v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; };
-				const t = function (v) { return v ? '="' + String(v).replace(/"/g, '') + '"' : ''; }; // กัน Excel ตัด 0 นำหน้า
+				const t = function (v) { return v ? '"=""' + String(v).replace(/"/g, '') + '"""' : ''; }; // กัน Excel ตัด 0 นำหน้า · ครอบด้วย " เพราะหลายบิลมี , คั่น (ไม่งั้นคอลัมน์เลื่อน)
 				const lines = d.rows.map(function (r) {
 					// bills_detail = เลขบิล:ยอด | เลขบิล:ยอด
 					const detail = (r.bills || []).map(function (b) { return (b.billNo || '-') + (b.amount != null ? ':' + b.amount : ''); }).join(' | ');
