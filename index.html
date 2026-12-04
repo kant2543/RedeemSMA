@@ -361,6 +361,7 @@
 				<button class="btn btn-ghost" onclick="showUsers()">👥 ผู้ใช้<span class="dot hidden" id="pending-dot"></span></button>
 				<button class="btn btn-ghost" onclick="showAudit()">📜 ประวัติ</button>
 			</div>
+			<div class="row-between" id="ev-list-bar" style="margin:4px 2px 8px"><span class="lbl" id="ev-list-count"></span><button class="chip g hidden" id="btn-hide-closed" onclick="toggleHideClosed()"></button></div>
 			<div id="event-list"><div class="card muted">กำลังโหลด...</div></div>
 		</div>
 
@@ -1571,8 +1572,29 @@
 				$('pending-dot').classList.toggle('hidden', !n);
 			}).catch(function () {});
 			try {
-				const list = await rpc('admin_list_events');
-				if (!list.length) { $('event-list').innerHTML = '<div class="card muted">ยังไม่มี Event — กดสร้างด้านบน</div>'; return; }
+				A.allEvents = await rpc('admin_list_events');
+				renderEventList();
+			} catch (e) { handleError(e); }
+		}
+
+		// ซ่อน Event ที่ปิดแล้ว (ปิดสวิตช์ / หมดเวลา) · Event ที่ยังไม่ถึงวันเปิดยังแสดง · จำค่าไว้ในเครื่อง
+		function hideClosedPref() { try { return localStorage.getItem('hideClosedEvents') === '1'; } catch (e) { return false; } }
+		function toggleHideClosed() {
+			try { localStorage.setItem('hideClosedEvents', hideClosedPref() ? '0' : '1'); } catch (e) {}
+			renderEventList();
+		}
+		function renderEventList() {
+			const all = A.allEvents || [];
+			const isClosed = function (e) { return !isOpenEv(e) && e.openState !== 'before'; };
+			const nClosed = all.filter(isClosed).length;
+			const hide = hideClosedPref();
+			const list = hide ? all.filter(function (e) { return !isClosed(e); }) : all;
+			$('ev-list-count').textContent = all.length ? 'Event ' + list.length + (hide && nClosed ? ' (ซ่อนที่ปิดแล้ว ' + nClosed + ')' : '') : '';
+			$('btn-hide-closed').classList.toggle('hidden', !nClosed);
+			$('btn-hide-closed').textContent = hide ? '👁 แสดงที่ปิดแล้ว (' + nClosed + ')' : '🙈 ซ่อนที่ปิดแล้ว (' + nClosed + ')';
+			try {
+				if (!all.length) { $('event-list').innerHTML = '<div class="card muted">ยังไม่มี Event — กดสร้างด้านบน</div>'; return; }
+				if (!list.length) { $('event-list').innerHTML = '<div class="card muted">ไม่มี Event ที่เปิดอยู่ — กด "แสดงที่ปิดแล้ว" เพื่อดูทั้งหมด</div>'; return; }
 				$('event-list').innerHTML = list.map(function (e) {
 					return '<button class="ev-card thumbed" data-id="' + e.id + '">' + thumbHtml(e.id) + '<div class="ev-body"><div class="row-between"><span class="t">' + esc(e.name) + '</span>' +
 						'<span class="pill ' + (isOpenEv(e) ? 'on' : 'off') + '">' + (isOpenEv(e) ? 'เปิดอยู่' : e.openState === 'before' ? 'ยังไม่เปิด' : e.openState === 'after' ? 'หมดเวลา' : 'ปิดแล้ว') + '</span></div>' +
