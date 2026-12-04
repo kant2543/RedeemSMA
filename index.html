@@ -2214,7 +2214,6 @@
 		/* ---------- init ---------- */
 		$('li-pin').addEventListener('keydown', function (e) { if (e.key === 'Enter') login(); });
 		$('li-user').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('li-pin').focus(); });
-		$('br-code').addEventListener('change', function () { if ($('br-code').value) submitBranch(); });
 		$('rg-pin2').addEventListener('keydown', function (e) { if (e.key === 'Enter') doRegister(); });
 
 		// ให้ :active ทำงานบน iOS + สั่นเบาๆ บน Android
