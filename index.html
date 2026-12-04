@@ -27,6 +27,13 @@
 		#ev-side .side-item { display:flex; align-items:center; gap:10px; width:100%; text-align:left; background:#f7faf8; border:2px solid transparent; border-radius:12px; padding:8px; margin-bottom:8px; font:inherit; cursor:pointer; }
 		#ev-side .side-item:hover { background:#eef6f1; }
 		#ev-side .side-item.on { background:#e3f6ea; border-color:var(--green); }
+		.ev-card.closed, #ev-side .side-item.closed { background:#f1f1f1; filter:grayscale(1); opacity:.7; }
+		.ev-card.closed.on, #ev-side .side-item.closed.on { opacity:.9; }
+		.when { display:inline-block; font-size:12px; font-weight:700; border-radius:999px; padding:2px 8px; margin-top:4px; background:#eee; color:#555; }
+		.when.open { background:#e3f6ea; color:#00782A; }
+		.closed-banner { background:#fff4f4; border:2px solid var(--red); color:var(--red); font-weight:700; border-radius:12px; padding:10px 12px; margin-bottom:12px; text-align:center; }
+		.date-row { display:flex; gap:10px; }
+		.date-row .field { flex:1; min-width:0; }
 		#ev-side .side-item .ev-thumb { flex:0 0 52px; width:52px; height:52px; font-size:22px; border-radius:10px; }
 		#ev-side .side-item .n { font-weight:700; font-size:14px; line-height:1.3; }
 		#ev-side .side-item .s { font-size:12px; color:var(--muted); margin-top:2px; }
@@ -321,6 +328,7 @@
 		<div id="view-staff" class="hidden">
 			<div class="hint" id="staff-who" style="margin:0 2px 8px"></div>
 			<div class="card" id="step-input">
+				<div class="closed-banner hidden" id="closed-banner"></div>
 				<div id="input-fields"></div>
 				<button class="btn btn-primary" id="btn-check" onclick="check()">ตรวจสอบ</button>
 				<div class="err" id="err"></div>
@@ -423,6 +431,11 @@
 					<input id="ed-branch" class="sm-input" inputmode="numeric" placeholder="เช่น 05432">
 				</div>
 				<label class="check"><input type="checkbox" id="ed-active" checked> เปิดใช้งาน (พนักงานเข้าได้)</label>
+				<div class="date-row">
+					<div class="field"><label>วันเปิด</label><input type="date" id="ed-start" class="sm-input"></div>
+					<div class="field"><label>วันปิด</label><input type="date" id="ed-end" class="sm-input"></div>
+				</div>
+				<div class="hint">เว้นว่าง = ไม่จำกัด · แลกได้ตั้งแต่ 00:00 ของวันเปิด ถึง 23:59 ของวันปิด · นอกช่วงนี้พนักงานยังเห็น Event แต่เป็นสีเทา กดแลกไม่ได้ · ปิดสวิตช์ด้านบน = ปิดทันที</div>
 				<div class="hint">สาขาเดียวเปิดหลาย Event พร้อมกันได้ — พนักงานจะเลือก Event หลังใส่รหัสสาขา</div>
 			</div>
 
@@ -512,17 +525,45 @@
 		}
 
 		// sidebar รายการ Event ของสาขา (พนักงาน · จอกว้าง) — กดสลับ Event ได้ทันที
+		/* ---------- วันเปิด/ปิด Event ---------- */
+		function fmtD(d) { if (!d) return ''; const p = d.split('-'); return Number(p[2]) + '/' + Number(p[1]) + '/' + p[0]; }
+		function isOpenEv(e) { return e.isOpen !== false; }
+		// ป้ายสถานะ: ช่วงวัน / ยังไม่เปิด / หมดเวลา
+		function whenTag(e) {
+			const st = e.openState || (e.isActive ? 'open' : 'off');
+			if (st === 'off') return '<span class="when">ปิดแล้ว</span>';
+			if (st === 'before') return '<span class="when">ยังไม่เปิด · เริ่ม ' + fmtD(e.startDate) + '</span>';
+			if (st === 'after') return '<span class="when">หมดเวลา · สิ้นสุด ' + fmtD(e.endDate) + '</span>';
+			if (e.startDate || e.endDate) return '<span class="when open">แลกได้ ' + (e.startDate ? fmtD(e.startDate) : '') + ' – ' + (e.endDate ? fmtD(e.endDate) : 'ไม่มีกำหนด') + '</span>';
+			return '';
+		}
+		function closedText(e) {
+			const st = e.openState;
+			if (st === 'before') return '⏳ Event นี้ยังไม่เปิด · เริ่มแลกได้ ' + fmtD(e.startDate);
+			if (st === 'after') return '⛔ Event นี้หมดเวลาแล้ว · สิ้นสุด ' + fmtD(e.endDate);
+			return '⛔ Event นี้ปิดแล้ว';
+		}
+		// ฟอร์มแลก: นอกช่วงเวลา → ป้ายแดง + ปิดช่องกรอก (ยังดูรายการ/CSV ได้)
+		function applyOpenState() {
+			const open = !S.event || isOpenEv(S.event);
+			$('closed-banner').classList.toggle('hidden', open);
+			if (!open) $('closed-banner').textContent = closedText(S.event);
+			$('input-fields').querySelectorAll('input, button, select, textarea').forEach(function (x) { x.disabled = !open; });
+			$('btn-check').disabled = !open;
+			$('input-fields').style.opacity = open ? '' : '.45';
+		}
+
 		function renderSide() {
 			const side = $('ev-side');
 			const isAdmin = role === 'admin';
 			const list = isAdmin ? (S.sideList || []) : (S.events || []);
 			if (!list.length) { document.body.classList.remove('has-side'); return; }
 			side.style.top = document.querySelector('header').offsetHeight + 'px';
-			side.innerHTML = '<div class="side-title">สาขา ' + esc(isAdmin ? S.event.branchCode : (S.branch || S.event.branchCode)) + ' · ' + list.length + ' Event ที่เปิดอยู่</div>' +
+			side.innerHTML = '<div class="side-title">สาขา ' + esc(isAdmin ? S.event.branchCode : (S.branch || S.event.branchCode)) + ' · ' + list.length + ' Event</div>' +
 				list.map(function (e) {
 					const sub = [e.stepAmount ? 'ทุก ฿' + money(e.stepAmount) : e.tiers && e.tiers.length ? 'Tier' : null, e.bonusRule ? '⭐ โบนัส' : null].filter(Boolean).join(' · ');
-					return '<button class="side-item' + (S.event && e.id === S.event.id ? ' on' : '') + '" data-id="' + e.id + '">' + thumbHtml(e.id) +
-						'<div><div class="n">' + esc(e.name) + '</div>' + (sub ? '<div class="s">' + sub + '</div>' : '') + '</div></button>';
+					return '<button class="side-item' + (S.event && e.id === S.event.id ? ' on' : '') + (isOpenEv(e) ? '' : ' closed') + '" data-id="' + e.id + '">' + thumbHtml(e.id) +
+						'<div><div class="n">' + esc(e.name) + '</div>' + (sub ? '<div class="s">' + sub + '</div>' : '') + whenTag(e) + '</div></button>';
 				}).join('') +
 				'<div class="side-foot">' + (isAdmin
 					? '<button class="btn btn-ghost btn-sm" onclick="backToAdmin()">← กลับหน้า Admin</button>'
@@ -790,7 +831,12 @@
 		/* ---------- staff: เลือก Event ---------- */
 		async function showEventPicker() {
 			// โหลดรายการใหม่ทุกครั้ง เผื่อ Admin เพิ่ม/ปิด Event ระหว่างวัน
-			try { const r = await rpc('app_login'); S.events = r.events; S.branch = r.branchCode; }
+			try {
+				const r = await rpc('app_login');
+				// Event ที่แลกได้วันนี้ขึ้นก่อน
+				S.events = r.events.filter(isOpenEv).concat(r.events.filter(function (e) { return !isOpenEv(e); }));
+				S.branch = r.branchCode;
+			}
 			catch (e) { handleError(e); return; }
 			// จอกว้าง: เข้า Event (เดิม หรือ Event แรก) เลย แล้วสลับจาก sidebar
 			if (window.innerWidth >= 1000 && S.events.length) {
@@ -801,11 +847,12 @@
 			$('hdr-title').innerHTML = '🎁 แลกของแถม<small>สาขา ' + esc(S.branch) + ' · ' + esc(me ? me.name : '') + '</small>';
 			$('hdr-staff').classList.add('hidden');
 			$('hdr-admin').classList.remove('hidden');
-			$('pick-title').textContent = 'สาขา ' + S.branch + ' มี ' + S.events.length + ' Event ที่เปิดอยู่ — เลือก Event';
+			const nOpen = S.events.filter(isOpenEv).length;
+			$('pick-title').textContent = 'สาขา ' + S.branch + ' มี ' + S.events.length + ' Event' + (nOpen < S.events.length ? ' (แลกได้วันนี้ ' + nOpen + ')' : '') + ' — เลือก Event';
 			$('pick-list').innerHTML = S.events.map(function (e) {
 				const fields = [e.useMember ? 'รหัสสมาชิก' : null, e.useBillNo ? 'เลขที่บิล' : null, e.useBillAmount ? 'ยอดบิล' : null, e.useNote ? 'หมายเหตุ' : null, e.usePhotos ? 'รูป' : null].filter(Boolean).join(', ');
-				return '<button class="ev-card thumbed" data-id="' + e.id + '">' + thumbHtml(e.id) + '<div class="ev-body"><div class="t">' + esc(e.name) + '</div>' +
-					'<div class="s">กรอก: ' + esc(fields) + (e.minBillAmount != null ? ' · ขั้นต่ำ ฿' + money(e.minBillAmount) : '') + (ruleText(e) ? ' · ' + esc(ruleText(e)) : '') + '</div></div></button>';
+				return '<button class="ev-card thumbed' + (isOpenEv(e) ? '' : ' closed') + '" data-id="' + e.id + '">' + thumbHtml(e.id) + '<div class="ev-body"><div class="t">' + esc(e.name) + '</div>' +
+					'<div class="s">กรอก: ' + esc(fields) + (e.minBillAmount != null ? ' · ขั้นต่ำ ฿' + money(e.minBillAmount) : '') + (ruleText(e) ? ' · ' + esc(ruleText(e)) : '') + '</div>' + whenTag(e) + '</div></button>';
 			}).join('');
 			loadThumbs($('pick-list'));
 			$('pick-list').querySelectorAll('.ev-card').forEach(function (b) {
@@ -821,7 +868,8 @@
 			// sidebar ของ Admin: Event ที่เปิดอยู่ในสาขาเดียวกัน
 			try {
 				const list = await rpc('admin_list_events');
-				S.sideList = list.filter(function (e) { return e.isActive && e.branchCode === A.event.branchCode; });
+				S.sideList = list.filter(function (e) { return e.isActive && e.branchCode === A.event.branchCode; })
+					.sort(function (a, b) { return (isOpenEv(b) ? 1 : 0) - (isOpenEv(a) ? 1 : 0); });
 			} catch (e) { S.sideList = []; }
 			await startStaff(A.event);
 		}
@@ -853,6 +901,7 @@
 			showView('view-staff');
 			renderSide();
 			resetStaff();
+			applyOpenState();
 			await loadImages(event.id);
 			await loadStaffDashboard();
 		}
@@ -1016,6 +1065,7 @@
 			try {
 				const d = await rpc('event_dashboard', { p_event_id: S.event.id });
 				S.event = d.event;
+				applyOpenState();
 				if ($('recent-tools')) { delete ALL.recent; $('recent-tools').innerHTML = ''; $('recent-lbl').textContent = 'รายการล่าสุด'; $('recent-all').textContent = 'ดูทั้งหมด'; }
 				S.tierGifts = d.gifts.some(function (g) { return g.minTotal != null && !g.isBonus; });
 				renderStock($('stock'), d.gifts);
@@ -1411,7 +1461,8 @@
 			$('step-result').classList.add('hidden');
 			$('step-input').classList.remove('hidden');
 			buildInputFields();
-			const first = $('input-fields').querySelector('input');
+			applyOpenState();
+			const first = $('input-fields').querySelector('input:not(:disabled)');
 			if (first) first.focus();
 			setErr('');
 		}
@@ -1524,10 +1575,10 @@
 				if (!list.length) { $('event-list').innerHTML = '<div class="card muted">ยังไม่มี Event — กดสร้างด้านบน</div>'; return; }
 				$('event-list').innerHTML = list.map(function (e) {
 					return '<button class="ev-card thumbed" data-id="' + e.id + '">' + thumbHtml(e.id) + '<div class="ev-body"><div class="row-between"><span class="t">' + esc(e.name) + '</span>' +
-						'<span class="pill ' + (e.isActive ? 'on' : 'off') + '">' + (e.isActive ? 'เปิดอยู่' : 'ปิดแล้ว') + '</span></div>' +
+						'<span class="pill ' + (isOpenEv(e) ? 'on' : 'off') + '">' + (isOpenEv(e) ? 'เปิดอยู่' : e.openState === 'before' ? 'ยังไม่เปิด' : e.openState === 'after' ? 'หมดเวลา' : 'ปิดแล้ว') + '</span></div>' +
 						'<div class="s">สาขา ' + esc(e.branchCode) + ' · ของรางวัล ' + e.giftCount + ' อย่าง · แจกแล้ว ' + (e.items != null ? e.items : e.redeemed) + '/' + e.totalStock +
 						(e.duplicateAttempts ? ' · <span style="color:var(--red)">ซ้ำ ' + e.duplicateAttempts + '</span>' : '') + '</div>' +
-						'<div class="s">' + (e.lastActivity ? 'ล่าสุด ' + esc(e.lastActivity) : 'สร้างเมื่อ ' + esc(e.createdAt)) + '</div></div></button>';
+						'<div class="s">' + (e.lastActivity ? 'ล่าสุด ' + esc(e.lastActivity) : 'สร้างเมื่อ ' + esc(e.createdAt)) + '</div>' + whenTag(e) + '</div></button>';
 				}).join('');
 				loadThumbs($('event-list'));
 				$('event-list').querySelectorAll('.ev-card').forEach(function (b) {
@@ -1553,8 +1604,8 @@
 				(ev.minBillAmount != null ? ' · ขั้นต่ำ ฿' + money(ev.minBillAmount) : '') +
 				(ruleText(ev) ? '<br>' + esc(ruleText(ev)) : '') +
 				(ev.bonusRule ? '<br>⭐ โบนัส: ' + esc(ev.bonusRule.label) + (ev.bonusRule.perStep ? ' ทุก ฿' + money(ev.bonusRule.min) + ' = 1 (ไม่เกินของหลัก)' : ' ครบ ฿' + money(ev.bonusRule.min)) : '');
-			$('ae-pill').innerHTML = '<span class="pill ' + (ev.isActive ? 'on' : 'off') + '">' + (ev.isActive ? 'เปิดอยู่' : 'ปิดแล้ว') + '</span>';
-			$('ae-redeem').classList.toggle('hidden', !ev.isActive);
+			$('ae-pill').innerHTML = '<span class="pill ' + (isOpenEv(ev) ? 'on' : 'off') + '">' + (isOpenEv(ev) ? 'เปิดอยู่' : ev.openState === 'before' ? 'ยังไม่เปิด' : ev.openState === 'after' ? 'หมดเวลา' : 'ปิดแล้ว') + '</span>' + (whenTag(ev) ? '<br>' + whenTag(ev) : '');
+			$('ae-redeem').classList.toggle('hidden', !isOpenEv(ev));
 		}
 
 		async function adminTab(tab) {
@@ -1704,7 +1755,7 @@
 			'gift.create': 'เพิ่มของรางวัล', 'gift.update': 'แก้ของรางวัล', 'gift.delete': 'ลบของรางวัล', 'redemption.void': 'ยกเลิกรายการแลก', 'event.clear_test': 'ล้างข้อมูลทดสอบ', 'event.cover': 'เปลี่ยนรูปปก Event'
 		};
 		const AUDIT_FIELDS = {
-			event_name: 'ชื่อ Event', branch_code: 'รหัสสาขา', is_active: 'เปิดใช้งาน', use_member: 'ช่องรหัสสมาชิก', use_bill_no: 'ช่องเลขที่บิล',
+			event_name: 'ชื่อ Event', branch_code: 'รหัสสาขา', is_active: 'เปิดใช้งาน', start_date: 'วันเปิด', end_date: 'วันปิด', use_member: 'ช่องรหัสสมาชิก', use_bill_no: 'ช่องเลขที่บิล',
 			use_bill_amount: 'ช่องยอดบิล', use_photos: 'อัปโหลดรูป', use_note: 'หมายเหตุ', dedup_member: 'กันซ้ำด้วยสมาชิก', dedup_bill: 'กันซ้ำด้วยบิล',
 			min_bill_amount: 'ยอดขั้นต่ำ', tiers: 'Tier', step_amount: 'ทุกๆ X บาท', bonus_rule: 'โบนัส', is_bonus: 'เป็นโบนัส', gift_name: 'ชื่อของรางวัล', stock: 'จำนวน', image: 'รูป', role: 'สิทธิ์', status: 'สถานะ'
 		};
@@ -1769,6 +1820,7 @@
 				$('ed-name').value = '';
 				$('ed-branch').value = '';
 				$('ed-active').checked = true;
+				$('ed-start').value = ''; $('ed-end').value = '';
 				$('ed-use-member').checked = true;
 				$('ed-use-bill').checked = false;
 				$('ed-use-amount').checked = false;
@@ -1791,6 +1843,7 @@
 					$('ed-name').value = e.name;
 					$('ed-branch').value = e.branchCode;
 					$('ed-active').checked = e.isActive;
+					$('ed-start').value = e.startDate || ''; $('ed-end').value = e.endDate || '';
 					$('ed-use-member').checked = e.useMember;
 					$('ed-use-bill').checked = e.useBillNo;
 					$('ed-use-amount').checked = e.useBillAmount;
@@ -2037,6 +2090,8 @@
 					name: $('ed-name').value,
 					branchCode: $('ed-branch').value,
 					isActive: $('ed-active').checked,
+					startDate: $('ed-start').value || null,
+					endDate: $('ed-end').value || null,
 					useMember: $('ed-use-member').checked,
 					useBillNo: $('ed-use-bill').checked,
 					useBillAmount: $('ed-use-amount').checked,
