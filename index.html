@@ -306,12 +306,12 @@
 		<div id="view-register" class="hidden">
 			<div class="card">
 				<div style="font-size:17px;font-weight:700;margin-bottom:6px">สมัครใช้งาน</div>
-				<div class="hint" style="margin-bottom:10px">สมัครแล้วต้องรอ Admin อนุมัติก่อนเข้าใช้งาน</div>
+				<div class="hint" style="margin-bottom:10px">สมัครแล้วเข้าใช้งานได้ทันที</div>
 				<div class="field"><label>ชื่อ-นามสกุล / ชื่อเล่น (แสดงในรายการ)</label><input id="rg-name" class="sm-input" placeholder="เช่น นิด สมใจ"></div>
 				<div class="field"><label>Username (a-z 0-9 . _ 3-20 ตัว)</label><input id="rg-user" class="sm-input" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="เช่น nid"></div>
 				<div class="field"><label>PIN (4-20 ตัว)</label><input id="rg-pin" class="sm-input" type="password" autocomplete="new-password" placeholder="PIN"></div>
 				<div class="field"><label>ยืนยัน PIN</label><input id="rg-pin2" class="sm-input" type="password" autocomplete="new-password" placeholder="PIN อีกครั้ง"></div>
-				<button class="btn btn-primary" id="btn-register" onclick="doRegister()">ส่งคำขอสมัคร</button>
+				<button class="btn btn-primary" id="btn-register" onclick="doRegister()">สมัครและเข้าใช้งาน</button>
 				<div class="err" id="err-register"></div>
 			</div>
 			<button class="btn btn-ghost" onclick="showView('view-login')">← กลับไปหน้าเข้าสู่ระบบ</button>
@@ -773,11 +773,19 @@
 			if ($('rg-pin').value !== $('rg-pin2').value) { err.textContent = 'PIN ทั้ง 2 ช่องไม่ตรงกัน'; return; }
 			$('btn-register').disabled = true;
 			try {
-				await rpc('auth_register', { p_username: $('rg-user').value.trim(), p_display_name: $('rg-name').value.trim(), p_pin: $('rg-pin').value });
-				$('li-user').value = $('rg-user').value.trim().toLowerCase();
+				const u = $('rg-user').value.trim().toLowerCase(), p = $('rg-pin').value;
+				await rpc('auth_register', { p_username: u, p_display_name: $('rg-name').value.trim(), p_pin: p });
+				// สมัครแล้วเข้าใช้งานต่อเลย
+				const r = await rpc('auth_login', { p_username: u, p_pin: p });
 				['rg-name', 'rg-user', 'rg-pin', 'rg-pin2'].forEach(function (id) { $(id).value = ''; });
-				showView('view-login');
-				$('err-login').innerHTML = '<span style="color:var(--green)">✅ ส่งคำขอแล้ว รอ Admin อนุมัติ แล้วเข้าสู่ระบบได้เลย</span>';
+				$('li-user').value = u;
+				if (!r.ok) { showView('view-login'); $('err-login').textContent = r.message; }
+				else {
+					pin = r.token;
+					store('gift_token', pin);
+					store('gift_user', u);
+					await routeAfterAuth();
+				}
 			} catch (e) { err.textContent = e.message; }
 			$('btn-register').disabled = false;
 		}
