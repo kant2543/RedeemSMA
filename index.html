@@ -105,6 +105,8 @@
 
 		/* รายการ */
 		.recent { font-size:13px; }
+		.br-select { width:100%; font:inherit; font-size:18px; padding:11px 12px; border:2px solid #dde3e0; border-radius:10px; background:#fff; color:inherit; min-height:50px; }
+		.br-select:focus { border-color:var(--green); outline:none; }
 		.all-tools { margin:10px 0 4px; }
 		.all-tools input { width:100%; margin-bottom:8px; }
 		.all-tools .chips { display:flex; flex-wrap:wrap; gap:6px; }
@@ -318,8 +320,8 @@
 		<!-- ===== USER: ใส่รหัสสาขา ===== -->
 		<div id="view-branch" class="hidden">
 			<div class="card">
-				<label>รหัสสาขา</label>
-				<input id="br-code" inputmode="numeric" autocomplete="off" placeholder="เช่น 0004">
+				<label for="br-code">สาขา</label>
+				<select id="br-code" class="br-select"><option value="">กำลังโหลดรายชื่อสาขา...</option></select>
 				<button class="btn btn-primary" id="btn-branch" onclick="submitBranch()">ไปต่อ</button>
 				<div class="err" id="err-branch"></div>
 			</div>
@@ -437,8 +439,8 @@
 					<input type="file" id="ed-cover-file" accept="image/*" class="hidden">
 				</div>
 				<div class="field">
-					<label>รหัสสาขา (ใช้เป็น PIN ของพนักงาน)</label>
-					<input id="ed-branch" class="sm-input" inputmode="numeric" placeholder="เช่น 0004">
+					<label>สาขา (รหัส-ชื่อ · พนักงานเลือกจากรายชื่อนี้)</label>
+					<input id="ed-branch" class="sm-input" placeholder="เช่น 1159-สุภาพงษ์">
 				</div>
 				<label class="check"><input type="checkbox" id="ed-active" checked> เปิดใช้งาน (พนักงานเข้าได้)</label>
 				<div class="date-box">
@@ -816,14 +818,32 @@
 			$('hdr-staff').classList.add('hidden');
 			$('hdr-admin').classList.remove('hidden');
 			$('err-branch').textContent = msg || '';
-			$('br-code').value = S.branch || '';
 			showView('view-branch');
+			loadBranches();
+		}
+
+		// dropdown สาขา: เฉพาะสาขาที่มี Event เปิดอยู่
+		async function loadBranches() {
+			const sel = $('br-code');
+			sel.disabled = true;
+			try {
+				const list = await rpc('branch_list');
+				sel.innerHTML = '<option value="">— เลือกสาขา —</option>' + list.map(function (b) {
+					return '<option value="' + esc(b) + '"' + (b === S.branch ? ' selected' : '') + '>' + esc(b) + '</option>';
+				}).join('');
+				if (!list.length) sel.innerHTML = '<option value="">ยังไม่มีสาขาที่เปิด Event</option>';
+			} catch (e) {
+				sel.innerHTML = '<option value="">โหลดรายชื่อสาขาไม่ได้</option>';
+				if (e.code === '28000') return handleError(e);
+				$('err-branch').textContent = e.message;
+			}
+			sel.disabled = false;
 		}
 
 		async function submitBranch() {
 			const code = $('br-code').value.trim();
 			$('err-branch').textContent = '';
-			if (!code) { $('err-branch').textContent = 'กรุณาใส่รหัสสาขา'; return; }
+			if (!code) { $('err-branch').textContent = 'กรุณาเลือกสาขา'; return; }
 			$('btn-branch').disabled = true;
 			try { enterBranch(await rpc('session_set_branch', { p_branch: code })); }
 			catch (e) { if (e.code === '28000') handleError(e); else $('err-branch').textContent = e.message; }
@@ -2194,7 +2214,7 @@
 		/* ---------- init ---------- */
 		$('li-pin').addEventListener('keydown', function (e) { if (e.key === 'Enter') login(); });
 		$('li-user').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('li-pin').focus(); });
-		$('br-code').addEventListener('keydown', function (e) { if (e.key === 'Enter') submitBranch(); });
+		$('br-code').addEventListener('change', function () { if ($('br-code').value) submitBranch(); });
 		$('rg-pin2').addEventListener('keydown', function (e) { if (e.key === 'Enter') doRegister(); });
 
 		// ให้ :active ทำงานบน iOS + สั่นเบาๆ บน Android
