@@ -369,6 +369,7 @@
 				<button class="btn btn-primary" onclick="openEditor(null)">+ สร้าง Event</button>
 				<button class="btn btn-ghost" onclick="showUsers()">👥 ผู้ใช้<span class="dot hidden" id="pending-dot"></span></button>
 				<button class="btn btn-ghost" onclick="showAudit()">📜 ประวัติ</button>
+				<button class="btn btn-ghost" id="btn-mig-export" onclick="exportForGas()">⬇ Export ย้ายไป GAS</button>
 			</div>
 			<div class="row-between" id="ev-list-bar" style="margin:4px 2px 8px"><span class="lbl" id="ev-list-count"></span><button class="chip g hidden" id="btn-hide-closed" onclick="toggleHideClosed()"></button></div>
 			<div id="event-list"><div class="card muted">กำลังโหลด...</div></div>
@@ -944,7 +945,7 @@
 			if (e.stepAmount && usesBills(e)) f.push(topupBar());
 			if (e.useMember && !S.topup) f.push('<div class="field"><label>รหัสสมาชิก</label><input id="in-member" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="เช่น S1234567"></div>');
 			if (usesBills(e)) {
-				const head = (e.useBillNo ? '<span>เลขที่บิล</span>' : '') + (e.useBillAmount ? '<span class="num">ยอด (บาท)</span>' : '') + '<span></span>';
+				const head = (e.useBillNo ? '<span>เลขที่บิล <small style="font-weight:400;color:var(--muted)">(เฉพาะหลัง N)</small></span>' : '') + (e.useBillAmount ? '<span class="num">ยอด (บาท)</span>' : '') + '<span></span>';
 				f.push('<div class="field"><div class="bill-head ' + billCols(e) + '">' + head + '</div>' +
 					'<div id="bill-rows"></div>' +
 					'<button type="button" class="btn btn-outline btn-sm" onclick="addBillRow(true)">+ เพิ่มบิล</button>' +
@@ -1000,7 +1001,7 @@
 			const e = S.event;
 			const row = document.createElement('div');
 			row.className = 'bill-row ' + billCols(e);
-			row.innerHTML = (e.useBillNo ? '<input class="bill-no sm-input" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="เช่น SNO211564-156">' : '') +
+			row.innerHTML = (e.useBillNo ? '<input class="bill-no sm-input" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="เช่น 02-001865">' : '') +
 				(e.useBillAmount ? '<input class="bill-amt sm-input" inputmode="decimal" autocomplete="off" placeholder="0.00">' : '') +
 				'<button type="button" class="bill-del" title="ลบแถว">✕</button>';
 			$('bill-rows').appendChild(row);
@@ -1637,6 +1638,21 @@
 					b.addEventListener('click', function () { openAdminEvent(Number(b.dataset.id)); });
 				});
 			} catch (e) { handleError(e); }
+		}
+
+		// ดาวน์โหลดข้อมูลทั้งหมด (รวมรูป) เป็น .json สำหรับนำเข้าระบบ Google Apps Script
+		async function exportForGas() {
+			const btn = $('btn-mig-export');
+			btn.disabled = true; btn.textContent = 'กำลังเตรียมไฟล์...';
+			try {
+				const d = await rpc('admin_migration_export');
+				const a = document.createElement('a');
+				a.href = URL.createObjectURL(new Blob([JSON.stringify(d)], { type: 'application/json' }));
+				const now = new Date();
+				a.download = 'redeem_export_' + now.getFullYear() + String(now.getMonth() + 1).padStart(2, '0') + String(now.getDate()).padStart(2, '0') + '_' + String(now.getHours()).padStart(2, '0') + String(now.getMinutes()).padStart(2, '0') + '.json';
+				a.click();
+			} catch (e) { handleError(e); }
+			btn.disabled = false; btn.textContent = '⬇ Export ย้ายไป GAS';
 		}
 
 		async function openAdminEvent(id) {
